@@ -1,0 +1,46 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Run UI version (DOSBox)",
+      "type": "shell",
+      "command": "dosbox bin/HOTEL_UI.EXE -exit",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "Run console version (DOSBox)",
+      "type": "shell",
+      "command": "dosbox bin/HOTEL.EXE -exit",
+      "problemMatcher": []
+    },
+    {
+      "label": "Build UI (JWasm, Linux/WSL/macOS)",
+      "type": "shell",
+      "command": "sh build/build_ui_jwasm.sh",
+      "problemMatcher": []
+    },
+    {
+      "label": "Build UI (MASM, Windows)",
+      "type": "shell",
+      "command": "build\\build_ui_masm.bat",
+      "problemMatcher": []
+    },
+    {
+      "label": "Test UI version (emulator)",
+      "type": "shell",
+      "command": "python tests/test_hotel_ui.py",
+      "linux": { "command": "python3 tests/test_hotel_ui.py" },
+      "osx": { "command": "python3 tests/test_hotel_ui.py" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Run Python GUI (optional extra)",
+      "type": "shell",
+      "command": "python gui/hotel_gui.py",
+      "linux": { "command": "python3 gui/hotel_gui.py" },
+      "osx": { "command": "python3 gui/hotel_gui.py" },
+      "problemMatcher": []
+    }
+  ]
+}

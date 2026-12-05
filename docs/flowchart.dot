@@ -1,0 +1,24 @@
+digraph G {
+  rankdir=TB; nodesep=0.35; ranksep=0.4;
+  node [fontname="DejaVu Sans", fontsize=11, style=filled, fillcolor="#EAF1FB", color="#2F5597"];
+  edge [fontname="DejaVu Sans", fontsize=10, color="#444444"];
+  start [label="START\nInit DS / ES", shape=oval, fillcolor="#D9EAD3", color="#38761D"];
+  menu  [label="Clear screen, show menu\nRead choice (INT 21h/01h)", shape=box];
+  dec   [label="Choice?", shape=diamond, fillcolor="#FFF2CC", color="#BF9000"];
+  exit  [label="Exit to DOS\n(INT 21h/4Ch)", shape=oval, fillcolor="#F4CCCC", color="#990000"];
+  jt    [label="Jump table dispatch\ncall word ptr menuTable[SI]", shape=box];
+  b1 [label="1 BookRoom\ntype > FindVacant > name\n> nights > CalcBill > PrintBill", shape=box];
+  b2 [label="2 CancelRoom\nReadRoomNo > ClearRoom", shape=box];
+  b3 [label="3 ViewRooms\nloop over room arrays", shape=box];
+  b4 [label="4 SearchGuest\nMatchPrefix (case-insens.)", shape=box];
+  b5 [label="5 CheckOut\nCalcBill > ADD/ADC revenue\n> ClearRoom", shape=box];
+  b6 [label="6 Report\ncount, % (MUL/DIV), revenue", shape=box];
+  wait  [label="Press any key (INT 21h/08h)", shape=box];
+  start -> menu -> dec;
+  dec -> exit [label="0"];
+  dec -> jt [label="1 - 6"];
+  dec -> wait [label="invalid", style=dashed];
+  jt -> b1; jt -> b2; jt -> b3; jt -> b4; jt -> b5; jt -> b6;
+  {b1 b2 b3 b4 b5 b6} -> wait;
+  wait -> menu;
+}

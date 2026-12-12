@@ -39,12 +39,6 @@ Hotel_Reservation_System/
 │   ├── HOTEL_UI.EXE           ready-to-run UI version
 │   └── HOTEL.EXE              ready-to-run console version
 ├── build/                     build scripts (JWasm, MASM, TASM) for both versions
-├── docs/
-│   ├── Project_Report.docx    project report (includes section 8, Limitations and Future Work)
-│   ├── Presentation.pptx      8-slide talk
-│   ├── flowchart.png / .dot   program flowchart (Graphviz source included)
-│   ├── flowchart_slide.png    wide flowchart used on the slide
-│   └── Viva_Questions.md      likely examiner questions with answers
 ├── screenshots/               sample outputs rendered from the real programs
 ├── gui/                       OPTIONAL Python/Tkinter window (extra, not assembly)
 ├── tests/
@@ -58,7 +52,7 @@ Hotel_Reservation_System/
 ## Menu
 
 | Key | Action |
-|-----|--------|
+|-----|-------- |
 | 1 | Book a room: type, guest name, check-in date, nights, free-room list, room choice, bill |
 | 2 | Cancel a reservation (steps through the room's reservations) |
 | 3 | View all 20 rooms with today's status |

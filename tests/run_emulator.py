@@ -1,28 +1,13 @@
-#!/usr/bin/env python3
-"""
-Tiny DOS emulator used to TEST hotel.exe automatically (no DOSBox needed).
-
- * Loads the MZ executable, applies relocations, runs it on a real 8086 CPU
-   core (Unicorn engine, 16-bit mode).
- * Emulates only the services the program uses:
-       INT 21h AH=01 (read char+echo)   AH=02 (print char)
-       INT 21h AH=08 (read char)        AH=09 (print string)
-       INT 21h AH=0A (buffered input)   AH=4C (exit)
-       INT 10h AH=06 (clear)            AH=02 (cursor)
- * Keystrokes come from a script string; screen output is returned as text.
-
-Usage:  python3 run_emulator.py hotel.exe "scripted keys"   (\\r = Enter)
-Requires:  pip install unicorn
-"""
 import struct
 import sys
-from unicorn import Uc, UC_ARCH_X86, UC_MODE_16, UC_HOOK_INTR, UC_HOOK_CODE
+from unicorn import Uc, UC_ARCH_X86, UC_MODE_16, UC_HOOK_INTR
 from unicorn.x86_const import *
 
 CLEAR_MARK = "\n<<<CLEAR SCREEN>>>\n"
+DEFAULT_DATE = (2026, 12, 10)
 
 
-def run(exe_path, keys, max_insn=5_000_000):
+def run(exe_path, keys, files=None, date=DEFAULT_DATE, max_insn=400_000_000):
     data = open(exe_path, "rb").read()
     (_, last, pages, nreloc, hdr_par, _, _, ss, sp, _, ip, cs, reloff, _) = \
         struct.unpack("<14H", data[:28])
@@ -33,12 +18,11 @@ def run(exe_path, keys, max_insn=5_000_000):
     mu = Uc(UC_ARCH_X86, UC_MODE_16)
     mu.mem_map(0, 0x100000)
     mu.mem_write(load_seg * 16, image)
-    for i in range(nreloc):                       # apply segment relocations
+    for i in range(nreloc):
         off, seg = struct.unpack("<2H", data[reloff + 4 * i: reloff + 4 * i + 4])
         addr = (load_seg + seg) * 16 + off
         val = struct.unpack("<H", bytes(mu.mem_read(addr, 2)))[0]
         mu.mem_write(addr, struct.pack("<H", (val + load_seg) & 0xFFFF))
-
     mu.reg_write(UC_X86_REG_CS, load_seg + cs)
     mu.reg_write(UC_X86_REG_IP, ip)
     mu.reg_write(UC_X86_REG_SS, load_seg + ss)
@@ -48,32 +32,45 @@ def run(exe_path, keys, max_insn=5_000_000):
 
     out = []
     keybuf = list(keys.replace("\\r", "\r"))
-    state = {"done": False, "count": 0}
+    vfs = dict(files or {})
+    handles = {}
+    state = {"exit": None, "next": 5}
 
-    def getkey():
+    def getkey(uc):
         if not keybuf:
-            state["done"] = True      # script exhausted -> stop emulation
-            mu.emu_stop()
+            uc.emu_stop()
             return 0
         return ord(keybuf.pop(0))
 
-    def echo(ch):
-        out.append(chr(ch))
+    def set_cf(uc, on):
+        fl = uc.reg_read(UC_X86_REG_EFLAGS)
+        uc.reg_write(UC_X86_REG_EFLAGS, (fl | 1) if on else (fl & ~1))
+
+    def cstr(uc, addr):
+        s = b""
+        while True:
+            c = bytes(uc.mem_read(addr, 1))
+            if c == b"\x00":
+                return s.decode("latin1").upper()
+            s += c
+            addr += 1
 
     def on_int(uc, intno, _):
         ax = uc.reg_read(UC_X86_REG_AX)
         ah = (ax >> 8) & 0xFF
-        ds = uc.reg_read(UC_X86_REG_DS)
+        bx = uc.reg_read(UC_X86_REG_BX)
+        cx = uc.reg_read(UC_X86_REG_CX)
         dx = uc.reg_read(UC_X86_REG_DX)
-        if intno == 0x21:
-            if ah == 0x01:
-                k = getkey(); echo(k)
-                uc.reg_write(UC_X86_REG_AX, (ax & 0xFF00) | k)
-            elif ah == 0x08:
-                k = getkey()
+        ds = uc.reg_read(UC_X86_REG_DS)
+        if intno == 0x10:
+            if ax == 0x0003:
+                out.append(CLEAR_MARK)
+        elif intno == 0x21:
+            if ah == 0x08:
+                k = getkey(uc)
                 uc.reg_write(UC_X86_REG_AX, (ax & 0xFF00) | k)
             elif ah == 0x02:
-                echo(dx & 0xFF)
+                out.append(chr(dx & 0xFF))
             elif ah == 0x09:
                 a = ds * 16 + dx
                 s = b""
@@ -81,40 +78,77 @@ def run(exe_path, keys, max_insn=5_000_000):
                     c = bytes(uc.mem_read(a, 1))
                     if c == b"$":
                         break
-                    s += c; a += 1
+                    s += c
+                    a += 1
                 out.append(s.decode("latin1"))
             elif ah == 0x0A:
-                a = ds * 16 + dx
-                mx = bytes(uc.mem_read(a, 1))[0]
-                line = []
+                base = ds * 16 + dx
+                mx = bytes(uc.mem_read(base, 1))[0]
+                typed = b""
                 while True:
-                    k = getkey()
-                    if state["done"]:
+                    k = getkey(uc)
+                    if not keybuf and k == 0:
                         return
                     if k == 13:
-                        echo(13); break
-                    if len(line) < mx - 1:
-                        line.append(k); echo(k)
-                uc.mem_write(a + 1, bytes([len(line)]))
-                uc.mem_write(a + 2, bytes(line) + b"\r")
+                        break
+                    if len(typed) < mx - 1:
+                        typed += bytes([k])
+                        out.append(chr(k))
+                uc.mem_write(base + 1, bytes([len(typed)]) + typed + b"\r")
+            elif ah == 0x2A:
+                uc.reg_write(UC_X86_REG_CX, date[0])
+                uc.reg_write(UC_X86_REG_DX, (date[1] << 8) | date[2])
             elif ah == 0x4C:
-                state["done"] = True
                 state["exit"] = ax & 0xFF
                 uc.emu_stop()
-        elif intno == 0x10:
-            if ah == 0x06:
-                out.append(CLEAR_MARK)
+            elif ah == 0x3C:
+                name = cstr(uc, ds * 16 + dx)
+                vfs[name] = b""
+                h = state["next"]
+                state["next"] += 1
+                handles[h] = [name, 0]
+                uc.reg_write(UC_X86_REG_AX, h)
+                set_cf(uc, False)
+            elif ah == 0x3D:
+                name = cstr(uc, ds * 16 + dx)
+                if name in vfs:
+                    h = state["next"]
+                    state["next"] += 1
+                    handles[h] = [name, 0]
+                    uc.reg_write(UC_X86_REG_AX, h)
+                    set_cf(uc, False)
+                else:
+                    uc.reg_write(UC_X86_REG_AX, 2)
+                    set_cf(uc, True)
+            elif ah == 0x3F:
+                name, pos = handles[bx]
+                chunk = vfs[name][pos:pos + cx]
+                uc.mem_write(ds * 16 + dx, chunk)
+                handles[bx][1] += len(chunk)
+                uc.reg_write(UC_X86_REG_AX, len(chunk))
+                set_cf(uc, False)
+            elif ah == 0x40:
+                name, pos = handles[bx]
+                chunk = bytes(uc.mem_read(ds * 16 + dx, cx))
+                vfs[name] = vfs[name][:pos] + chunk + vfs[name][pos + len(chunk):]
+                handles[bx][1] += len(chunk)
+                uc.reg_write(UC_X86_REG_AX, len(chunk))
+                set_cf(uc, False)
+            elif ah == 0x3E:
+                handles.pop(bx, None)
+                set_cf(uc, False)
 
     mu.hook_add(UC_HOOK_INTR, on_int)
+    err = None
     try:
         mu.emu_start((load_seg + cs) * 16 + ip, 0, count=max_insn)
-    except Exception as e:                      # surface CPU faults clearly
-        out.append(f"\n[EMULATOR ERROR: {e}]\n")
-    text = "".join(out).replace("\r\n", "\n").replace("\r", "")
-    return text, state.get("exit")
+    except Exception as e:
+        err = str(e)
+    return {"text": "".join(out), "exit": state["exit"], "error": err, "files": vfs,
+            "unused": len(keybuf)}
 
 
 if __name__ == "__main__":
-    txt, code = run(sys.argv[1], sys.argv[2])
-    print(txt)
-    print("[exit code:", code, "]")
+    r = run(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "")
+    print(r["text"])
+    print("[exit:", r["exit"], " error:", r["error"], "]")

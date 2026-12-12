@@ -1,25 +1,35 @@
-#!/usr/bin/env python3
-"""Runs a demo session on the emulator and renders DOS-style screenshots (PNG)
-from the REAL program output. Requires: pip install unicorn pillow"""
-import os, sys
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tests"))
-from run_emulator import run, CLEAR_MARK
+import os
+import sys
 from PIL import Image, ImageDraw, ImageFont
 
-ROOT = os.path.join(os.path.dirname(__file__), "..")
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+from run_emulator import run, CLEAR_MARK
+
 OUT = os.path.join(ROOT, "screenshots")
 EXE = os.path.join(ROOT, "bin", "HOTEL.EXE")
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
+R = "\r"
+TITLE = "HOTEL.EXE - DOSBox 8086 emulation"
 
-SESSION = ("1" "3" "Sara Khan\\r" "8\\r" "x"      # screen 1  book suite, 8 nights
-           "1" "1" "Ali\\r" "3\\r" "x"            # screen 2  book single, 3 nights
-           "1" "2" "Bilal\\r" "10\\r" "x"         # screen 3  book double, 10 nights
-           "1" "1" "Hamza\\r" "2\\r" "x"          # screen 4
-           "3" "x"                                # screen 5  view rooms
-           "4" "sa\\r" "x"                        # screen 6  search
-           "5" "109\\r" "x"                       # screen 7  check-out
-           "6" "x"                                # screen 8  report
+
+def book(rtype, name, date="", nights=1, room=""):
+    return "1" + str(rtype) + name + R + date + R + str(nights) + R + room + R + "x"
+
+
+SESSION = ("admin" + R +
+           book(3, "Sara Khan", "", 8) +
+           book(1, "Ali", "", 3) +
+           book(2, "Bilal", "", 10) +
+           book(2, "Hamza", "14/12/2026", 2) +
+           "3x" +
+           "4sa" + R + "x" +
+           "5109" + R + "x" +
+           "6x" +
+           "7" + "q" +
+           "8x" +
            "0")
+
 
 def render(lines, title, path):
     f = ImageFont.truetype(FONT, 16)
@@ -34,23 +44,46 @@ def render(lines, title, path):
         d.text((12, 40 + i * ch), l, font=f, fill=(190, 190, 190))
     img.save(path)
 
-text, _ = run(EXE, SESSION)
-screens = text.split(CLEAR_MARK)[1:]
-names = {0: "02_book_suite_discount", 1: "03_book_single", 2: "04_book_double",
-         4: "05_view_rooms", 5: "06_search_guest", 6: "07_checkout_bill", 7: "08_report"}
 
 def trim(lines):
+    lines = [l.rstrip("\r") for l in lines]
     while lines and not lines[-1].strip():
         lines.pop()
+    while lines and not lines[0].strip():
+        lines.pop(0)
     return lines
 
-TITLE = "HOTEL.EXE - DOSBox 8086 emulation"
-for idx, scr in enumerate(screens):
-    lines = scr.split("\n")
-    cut = [i for i, l in enumerate(lines) if "Enter your choice" in l][0]
-    if idx == 0:                       # first screen also gives the main-menu picture
-        render(trim(lines[1:cut + 1]), TITLE, os.path.join(OUT, "01_main_menu.png"))
-        print("saved 01_main_menu")
-    if idx in names:
-        render(trim(lines[cut:]), TITLE, os.path.join(OUT, names[idx] + ".png"))
-        print("saved", names[idx])
+
+def find(screens, marker, nth=-1):
+    hits = [s for s in screens if marker in s]
+    return trim(hits[nth].split("\n"))
+
+
+if __name__ == "__main__":
+    os.makedirs(OUT, exist_ok=True)
+    screens = run(EXE, SESSION)["text"].split(CLEAR_MARK)
+    wanted = [
+        ("01_main_menu", "Your choice (0-9)", 1),
+        ("02_book_suite_discount", "Sara Khan", 0),
+        ("03_book_single", "Ali", 0),
+        ("04_book_double", "Bilal", 0),
+        ("05_view_rooms", "Room  Type", -1),
+        ("06_search_guest", "SEARCH RESULTS", -1),
+        ("07_checkout_bill", "Room       : 109", -1),
+        ("08_report", "OCCUPANCY AND REVENUE", -1),
+        ("09_calendar", "BOOKING CALENDAR", 0),
+        ("10_daily_report", "Daily report written", -1),
+    ]
+    for name, marker, nth in wanted:
+        hits = [s for s in screens if marker in s]
+        if name == "02_book_suite_discount":
+            hits = [s for s in hits if "TOTAL DUE" in s and "45360" in s]
+        if name == "03_book_single":
+            hits = [s for s in hits if "TOTAL DUE" in s and "6300" in s]
+        if name == "04_book_double":
+            hits = [s for s in hits if "TOTAL DUE" in s and "33075" in s]
+        if name == "07_checkout_bill":
+            hits = [s for s in hits if "TOTAL DUE" in s]
+        lines = trim(hits[nth].split("\n"))
+        render(lines, TITLE, os.path.join(OUT, name + ".png"))
+        print("saved", name)

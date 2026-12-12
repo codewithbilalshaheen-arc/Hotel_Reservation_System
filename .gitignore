@@ -1,0 +1,6 @@
+__pycache__/
+*.obj
+*.lst
+HOTEL.DAT
+RP*.TXT
+hotel_data.json
